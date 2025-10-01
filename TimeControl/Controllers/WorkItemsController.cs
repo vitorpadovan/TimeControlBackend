@@ -38,5 +38,12 @@ namespace TimeControl.Controllers
             var workItems = await _azureDevOpsService.GetActiveWorkItemsAsync(userEmail);
             return Ok(workItems);
         }
+
+        [HttpPost("active")]
+        public async Task<ActionResult<List<WorkItem>>> SetActiveWorkItems([FromQuery] int workItemId)
+        {
+            var workItems = await _azureDevOpsService.UpdateWorkItemStateAndReturnAsync(workItemId,"Active");
+            return Ok(workItems);
+        }
     }
 }

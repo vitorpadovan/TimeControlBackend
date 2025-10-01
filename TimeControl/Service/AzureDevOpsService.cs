@@ -193,6 +193,90 @@ namespace TimeControl.Service
             }).ToList() ?? new List<WorkItem>();
         }
 
+        public async Task<bool> UpdateWorkItemStateAsync(int workItemId, string newState)
+        {
+            try
+            {
+                var patchDocument = new[]
+                {
+                    new
+                    {
+                        op = "add",
+                        path = "/fields/System.State",
+                        value = newState
+                    }
+                };
+
+                var content = new StringContent(
+                    JsonSerializer.Serialize(patchDocument),
+                    Encoding.UTF8,
+                    "application/json-patch+json");
+
+                var response = await _httpClient.PatchAsync(
+                    $"{_baseUrl}/wit/workitems/{workItemId}?api-version=7.0",
+                    content);
+
+                return response.IsSuccessStatusCode;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        public async Task<WorkItem> UpdateWorkItemStateAndReturnAsync(int workItemId, string newState)
+        {
+            try
+            {
+                var patchDocument = new[]
+                {
+                    new
+                    {
+                        op = "add",
+                        path = "/fields/System.State",
+                        value = newState
+                    }
+                };
+
+                var content = new StringContent(
+                    JsonSerializer.Serialize(patchDocument),
+                    Encoding.UTF8,
+                    "application/json-patch+json");
+
+                var response = await _httpClient.PatchAsync(
+                    $"{_baseUrl}/wit/workitems/{workItemId}?api-version=7.0",
+                    content);
+
+                response.EnsureSuccessStatusCode();
+
+                // Get the updated work item details
+                var detailsResponse = await _httpClient.GetAsync(
+                    $"{_baseUrl}/wit/workitems/{workItemId}?api-version=7.0");
+
+                detailsResponse.EnsureSuccessStatusCode();
+
+                var detailsJson = await detailsResponse.Content.ReadAsStringAsync();
+                var workItemResult = JsonSerializer.Deserialize<JsonElement>(detailsJson,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+                var fields = workItemResult.GetProperty("fields");
+                var workItem = new WorkItem();
+                workItem.Id = workItemResult.GetProperty("id").GetInt32();
+                workItem.Title = fields.TryGetProperty("System.Title", out var title) ? title.GetString() : null;
+                workItem.State = fields.TryGetProperty("System.State", out var state) ? state.GetString() : null;
+                //workItem.AssignedTo = fields.TryGetProperty("System.AssignedTo", out var assignedTo) ? assignedTo.GetString() : null;
+                workItem.WorkItemType = fields.TryGetProperty("System.WorkItemType", out var workItemType) ? workItemType.GetString() : null;
+                workItem.CreatedDate = ParseDateFromJsonElement(fields, "System.CreatedDate");
+                workItem.ChangedDate = ParseDateFromJsonElement(fields, "System.ChangedDate");
+
+                return workItem;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private DateTime? ParseDate(object dateValue)
         {
             if (dateValue == null) return null;
@@ -202,6 +286,15 @@ namespace TimeControl.Service
             {
                 if (DateTime.TryParse(dateElement.GetString(), out var date))
                     return date;
+            }
+            return null;
+        }
+
+        private DateTime? ParseDateFromJsonElement(JsonElement fields, string propertyName)
+        {
+            if (fields.TryGetProperty(propertyName, out var dateElement))
+            {
+                return ParseDate(dateElement);
             }
             return null;
         }
