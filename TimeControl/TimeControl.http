@@ -1,0 +1,6 @@
+@TimeControl_HostAddress = http://localhost:5184
+
+GET {{TimeControl_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
