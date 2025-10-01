@@ -138,6 +138,61 @@ namespace TimeControl.Service
             }).ToList() ?? new List<WorkItem>();
         }
 
+        public async Task<List<WorkItem>> GetActiveWorkItemsAsync(string userEmail)
+        {
+            var wiql = new
+            {
+                query = $@"
+                SELECT [System.Id], [System.Title], [System.State], 
+                       [System.AssignedTo], [System.WorkItemType],
+                       [System.CreatedDate], [System.ChangedDate]
+                FROM WorkItems
+                WHERE [System.State] IN ('Active', 'In Progress', 'To Do', 'Doing', 'Ready', 'Committed')
+                and [System.AssignedTo] = '{userEmail}'
+                ORDER BY [System.ChangedDate] DESC"
+            };
+
+            var content = new StringContent(
+                JsonSerializer.Serialize(wiql),
+                Encoding.UTF8,
+                "application/json");
+
+            var response = await _httpClient.PostAsync(
+                $"{_baseUrl}/wit/wiql?api-version=7.0",
+                content);
+
+            response.EnsureSuccessStatusCode();
+
+            var jsonResponse = await response.Content.ReadAsStringAsync();
+            var wiqlResult = JsonSerializer.Deserialize<WiqlResult>(jsonResponse,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+            if (wiqlResult?.WorkItems == null || !wiqlResult.WorkItems.Any())
+                return new List<WorkItem>();
+
+            // Buscar detalhes dos work items
+            var ids = string.Join(",", wiqlResult.WorkItems.Select(w => w.Id));
+            var detailsResponse = await _httpClient.GetAsync(
+                $"{_baseUrl}/wit/workitems?ids={ids}&api-version=7.0");
+
+            detailsResponse.EnsureSuccessStatusCode();
+
+            var detailsJson = await detailsResponse.Content.ReadAsStringAsync();
+            var workItemsResult = JsonSerializer.Deserialize<WorkItemsResult>(detailsJson,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+            return workItemsResult?.Value?.Select(wi => new WorkItem
+            {
+                Id = wi.Id,
+                Title = wi.Fields.GetValueOrDefault("System.Title")?.ToString(),
+                State = wi.Fields.GetValueOrDefault("System.State")?.ToString(),
+                AssignedTo = wi.Fields.GetValueOrDefault("System.AssignedTo")?.ToString(),
+                WorkItemType = wi.Fields.GetValueOrDefault("System.WorkItemType")?.ToString(),
+                CreatedDate = ParseDate(wi.Fields.GetValueOrDefault("System.CreatedDate")),
+                ChangedDate = ParseDate(wi.Fields.GetValueOrDefault("System.ChangedDate"))
+            }).ToList() ?? new List<WorkItem>();
+        }
+
         private DateTime? ParseDate(object dateValue)
         {
             if (dateValue == null) return null;
